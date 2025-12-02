@@ -1,18 +1,17 @@
-import { UserAnswer, CommunicationTest, Question } from '../types';
+import { UserAnswer, CommunicationTest } from '../types';
 
 export class ScoringService {
   // Score quantitative/verbal/reasoning questions
-  static scoreAptitudeSection(answers: UserAnswer[], questions: Question[]): number {
+  static scoreAptitudeSection(answers: UserAnswer[], questions: any[]): number {
     let score = 0;
-
-    // Match answers to questions by questionId instead of relying on index order.
-    answers.forEach((answer) => {
-      const question = questions.find((q) => q.id === answer.questionId);
+    
+    answers.forEach((answer, index) => {
+      const question = questions[index];
       if (question && answer.answer === question.correctAnswer) {
         score++;
       }
     });
-
+    
     return score;
   }
 

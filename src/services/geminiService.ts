@@ -1,10 +1,27 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { CodingTestCaseService } from './codingTestCaseService';
 
-const API_KEY = 'AIzaSyBrJj5wCHb8E-iP5IUlm4zVTDaqpGzK1oc';
+const API_KEY = 'AIzaSyDzMA4pJvYW1NVCXbITIwpqBmm3mEHPhcs';
 const genAI = new GoogleGenerativeAI(API_KEY);
 
+const GEMINI_MAX_RPM = 30;
+const GEMINI_WINDOW_MS = 60_000;
+let geminiRequestTimestamps: number[] = [];
+
 export class GeminiService {
-  private model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
+  private model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
+
+  private async withRateLimit<T>(fn: () => Promise<T>): Promise<T> {
+    const now = Date.now();
+    geminiRequestTimestamps = geminiRequestTimestamps.filter(
+      (ts) => now - ts < GEMINI_WINDOW_MS
+    );
+    if (geminiRequestTimestamps.length >= GEMINI_MAX_RPM) {
+      throw new Error('RATE_LIMIT_EXCEEDED');
+    }
+    geminiRequestTimestamps.push(now);
+    return fn();
+  }
 
   async generateQuantitativeQuestions(count: number = 15) {
     const topics = [
@@ -29,7 +46,7 @@ export class GeminiService {
     Make questions practical and relevant for engineering graduates. Return only valid JSON array.`;
 
     try {
-      const result = await this.model.generateContent(prompt);
+      const result = await this.withRateLimit(() => this.model.generateContent(prompt));
       const response = result.response.text();
       return JSON.parse(response.replace(/```json\n?|\n?```/g, ''));
     } catch (error) {
@@ -59,7 +76,7 @@ export class GeminiService {
     Include reading comprehension, grammar, and vocabulary questions. Return only valid JSON array.`;
 
     try {
-      const result = await this.model.generateContent(prompt);
+      const result = await this.withRateLimit(() => this.model.generateContent(prompt));
       const response = result.response.text();
       return JSON.parse(response.replace(/```json\n?|\n?```/g, ''));
     } catch (error) {
@@ -90,7 +107,7 @@ export class GeminiService {
     Include puzzles, logical sequences, and analytical problems. Return only valid JSON array.`;
 
     try {
-      const result = await this.model.generateContent(prompt);
+      const result = await this.withRateLimit(() => this.model.generateContent(prompt));
       const response = result.response.text();
       return JSON.parse(response.replace(/```json\n?|\n?```/g, ''));
     } catch (error) {
@@ -123,7 +140,7 @@ export class GeminiService {
     Make content professional and relevant to engineering careers. Return ONLY valid JSON.`;
 
     try {
-      const result = await this.model.generateContent(prompt);
+      const result = await this.withRateLimit(() => this.model.generateContent(prompt));
       const response = result.response.text();
       return JSON.parse(response.replace(/```json\n?|\n?```/g, ''));
     } catch (error) {
@@ -177,7 +194,7 @@ export class GeminiService {
     const mediumProblem = dsaProblems.medium[Math.floor(Math.random() * dsaProblems.medium.length)];
     const hardProblem = dsaProblems.hard[Math.floor(Math.random() * dsaProblems.hard.length)];
 
-    const prompt = `Generate 2 detailed DSA coding questions for software engineering interview:
+    const prompt = `Generate 2 detailed DSA coding questions for software engineering interview. This is for a multi-college assessment platform, so test cases MUST be perfect and comprehensive.
 
     Q1: ${mediumProblem.title} (Medium - ${mediumProblem.category})
     - Pattern: ${mediumProblem.pattern}
@@ -190,18 +207,18 @@ export class GeminiService {
     - Constraints: ${hardProblem.constraints}
 
     For each question, provide:
-    1. Clear problem description with examples
-    2. Input/Output format specification
-    3. At least 3-4 comprehensive test cases including edge cases
-    4. Proper constraints
+    1. Crystal clear problem description with multiple examples
+    2. Precise input/output format specification
+    3. EXACTLY 10 comprehensive, validated test cases (3 basic + 3 intermediate + 3 edge + 1 stress)
+    4. All constraints clearly stated
 
     Format as JSON array:
     [
       {
         "title": "Problem Title",
-        "description": "Detailed problem description with context",
-        "inputFormat": "Clear input format with data types",
-        "outputFormat": "Clear output format specification",
+        "description": "Detailed problem description with context and examples",
+        "inputFormat": "Clear input format with data types and line-by-line breakdown",
+        "outputFormat": "Clear output format specification with exact formatting rules",
         "constraints": "All constraints including time/space complexity expectations",
         "examples": [
           {
@@ -211,36 +228,48 @@ export class GeminiService {
           }
         ],
         "testCases": [
-          {"input": "test case 1 input", "expectedOutput": "exact expected output"},
-          {"input": "test case 2 input", "expectedOutput": "exact expected output"},
-          {"input": "edge case input", "expectedOutput": "exact expected output"},
-          {"input": "large case input", "expectedOutput": "exact expected output"}
+          {"input": "basic case 1", "expectedOutput": "output", "isPublic": true, "category": "basic", "description": "Simple case"},
+          {"input": "basic case 2", "expectedOutput": "output", "isPublic": true, "category": "basic", "description": "Another basic"},
+          {"input": "basic case 3", "expectedOutput": "output", "isPublic": true, "category": "basic", "description": "Third basic"},
+          {"input": "intermediate case 1", "expectedOutput": "output", "isPublic": false, "category": "intermediate", "description": "More complex"},
+          {"input": "intermediate case 2", "expectedOutput": "output", "isPublic": false, "category": "intermediate", "description": "Complex scenario"},
+          {"input": "intermediate case 3", "expectedOutput": "output", "isPublic": false, "category": "intermediate", "description": "Complex variant"},
+          {"input": "edge case 1", "expectedOutput": "output", "isPublic": false, "category": "edge", "description": "Boundary condition"},
+          {"input": "edge case 2", "expectedOutput": "output", "isPublic": false, "category": "edge", "description": "Edge scenario"},
+          {"input": "edge case 3", "expectedOutput": "output", "isPublic": false, "category": "edge", "description": "Extreme values"},
+          {"input": "large case", "expectedOutput": "output", "isPublic": false, "category": "large", "description": "Stress test"}
         ],
         "difficulty": "medium|hard",
         "category": "${mediumProblem.category}|${hardProblem.category}",
         "pattern": "${mediumProblem.pattern}|${hardProblem.pattern}",
         "functionSpec": {
-          "name": "lower_snake_case function name capturing the main task (e.g., two_sum, group_anagrams)",
+          "name": "lower_snake_case function name",
           "args": [
-            {"name": "arg1", "type": "number|number[]|string|string[]|any"}
+            {"name": "arg1", "type": "type"}
           ],
-          "returnType": "number|number[]|string|string[]|boolean|void"
+          "returnType": "return_type"
         }
       }
     ]
 
-    IMPORTANT: 
-    - Ensure test cases have EXACT expected outputs (no trailing spaces, proper formatting)
-    - Include edge cases (empty arrays, single elements, maximum constraints)
-    - Make input/output formats crystal clear
-    - Test cases should be comprehensive and cover different scenarios
-    - The functionSpec should reflect a clean API a candidate would implement (avoid IO in the function).`;
+    CRITICAL REQUIREMENTS FOR TEST CASES:
+    - EXACTLY 10 test cases per question (3 public, 7 hidden)
+    - Test cases MUST have EXACT expected outputs (no trailing spaces, proper formatting)
+    - Basic cases: Simple, straightforward scenarios
+    - Intermediate: More complex logic, multiple conditions
+    - Edge cases: Boundary conditions, empty inputs, single elements, duplicates, negative numbers, zeros
+    - Stress test: Large inputs near constraint limits
+    - Each test case MUST be independently verifiable
+    - No ambiguous or subjective test cases
+    - Output format must be EXACTLY as specified
+    - Return ONLY valid JSON, no markdown or extra text`;
 
     try {
-      const result = await this.model.generateContent(prompt);
+      const result = await this.withRateLimit(() => this.model.generateContent(prompt));
       const response = result.response.text();
       return JSON.parse(response.replace(/```json\n?|\n?```/g, ''));
     } catch (error) {
+      console.error('Error generating coding questions:', error);
       return this.getFallbackCodingQuestions();
     }
   }
@@ -301,62 +330,8 @@ export class GeminiService {
   }
 
   private getFallbackCodingQuestions() {
-    return [
-      {
-        title: "Two Sum",
-        description: "Given an array of integers and a target sum, return indices of two numbers that add up to the target.",
-        inputFormat: "First line: array size n\nSecond line: n integers\nThird line: target sum",
-        outputFormat: "Two space-separated indices",
-        constraints: "2 ≤ n ≤ 10^4, -10^9 ≤ nums[i] ≤ 10^9",
-        examples: [
-          {
-            input: "4\n2 7 11 15\n9",
-            output: "0 1",
-            explanation: "nums[0] + nums[1] = 2 + 7 = 9"
-          }
-        ],
-        testCases: [
-          { input: "4\n2 7 11 15\n9", expectedOutput: "0 1" },
-          { input: "3\n3 2 4\n6", expectedOutput: "1 2" }
-        ],
-        difficulty: "easy",
-        functionSpec: {
-          name: "two_sum",
-          args: [
-            { name: "nums", type: "number[]" },
-            { name: "target", type: "number" }
-          ],
-          returnType: "number[]"
-        }
-      },
-      {
-        title: "Longest Common Subsequence",
-        description: "Find the length of the longest common subsequence between two strings.",
-        inputFormat: "First line: string s1\nSecond line: string s2",
-        outputFormat: "Length of LCS",
-        constraints: "1 ≤ len(s1), len(s2) ≤ 1000",
-        examples: [
-          {
-            input: "abcde\nace",
-            output: "3",
-            explanation: "LCS is 'ace' with length 3"
-          }
-        ],
-        testCases: [
-          { input: "abcde\nace", expectedOutput: "3" },
-          { input: "abc\ndef", expectedOutput: "0" }
-        ],
-        difficulty: "hard",
-        functionSpec: {
-          name: "longest_common_subsequence",
-          args: [
-            { name: "s1", type: "string" },
-            { name: "s2", type: "string" }
-          ],
-          returnType: "number"
-        }
-      }
-    ];
+    // Use enhanced test cases from codingTestCaseService
+    return CodingTestCaseService.generateEnhancedCodingProblems();
   }
 }
 

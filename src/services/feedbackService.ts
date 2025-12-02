@@ -1,4 +1,4 @@
-import { TestResult, CommunicationTest, UserAnswer, Question } from '../types';
+import { TestResult, CommunicationTest } from '../types';
 
 export interface RoundFeedback {
   roundName: string;
@@ -6,6 +6,15 @@ export interface RoundFeedback {
   strengths: string[];
   weaknesses: string[];
   suggestions: string[];
+  recommendedResources?: ResourceRecommendation[];
+}
+
+export interface ResourceRecommendation {
+  title: string;
+  description: string;
+  url: string;
+  type: 'course' | 'practice' | 'resource';
+  relevance: string;
 }
 
 export interface TopicAnalysis {
@@ -25,36 +34,37 @@ export class FeedbackService {
   static generateAptitudeFeedback(
     quantitativeResult: TestResult,
     verbalResult: TestResult,
-    reasoningResult: TestResult,
-    questions: { quantitative: Question[], verbal: Question[], reasoning: Question[] }
+    reasoningResult: TestResult
   ): RoundFeedback {
     const totalScore = quantitativeResult.score + verbalResult.score + reasoningResult.score;
     const totalQuestions = quantitativeResult.totalQuestions + verbalResult.totalQuestions + reasoningResult.totalQuestions;
     const overallAccuracy = (totalScore / totalQuestions) * 100;
     
     // Analyze performance by topic
-    const quantAnalysis = this.analyzeTopicPerformance(quantitativeResult, questions.quantitative, 'Quantitative Aptitude');
-    const verbalAnalysis = this.analyzeTopicPerformance(verbalResult, questions.verbal, 'Verbal Ability');
-    const reasoningAnalysis = this.analyzeTopicPerformance(reasoningResult, questions.reasoning, 'Logical Reasoning');
+    const quantAnalysis = this.analyzeTopicPerformance(quantitativeResult, 'Quantitative Aptitude');
+    const verbalAnalysis = this.analyzeTopicPerformance(verbalResult, 'Verbal Ability');
+    const reasoningAnalysis = this.analyzeTopicPerformance(reasoningResult, 'Logical Reasoning');
     
     const allAnalyses = [quantAnalysis, verbalAnalysis, reasoningAnalysis];
     
     // Determine overall performance
     let overallPerformance = '';
     if (overallAccuracy >= 80) {
-      overallPerformance = `Excellent performance in the Aptitude Round! You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). Your strong analytical and problem-solving skills are evident across multiple areas.`;
+      overallPerformance = `Excellent performance in the Aptitude Round! You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). Your strong analytical and problem-solving skills are evident across multiple areas. You're well-prepared for competitive exams and placements.`;
     } else if (overallAccuracy >= 65) {
-      overallPerformance = `Good performance in the Aptitude Round. You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). You demonstrate solid foundational skills with room for targeted improvement.`;
+      overallPerformance = `Good performance in the Aptitude Round. You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). You demonstrate solid foundational skills with room for targeted improvement. Focus on your weaker sections to achieve excellence.`;
     } else if (overallAccuracy >= 50) {
-      overallPerformance = `Average performance in the Aptitude Round. You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). There are clear areas where focused practice can significantly improve your results.`;
+      overallPerformance = `Average performance in the Aptitude Round. You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). There are clear areas where focused practice can significantly improve your results. Consistent practice on fundamentals will help you progress.`;
     } else {
-      overallPerformance = `The Aptitude Round shows significant room for improvement. You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). With dedicated practice on fundamental concepts, you can achieve much better results.`;
+      overallPerformance = `The Aptitude Round shows significant room for improvement. You scored ${totalScore}/${totalQuestions} (${overallAccuracy.toFixed(1)}%). With dedicated practice on fundamental concepts and structured learning, you can achieve much better results.`;
     }
     
     // Identify strengths
     const strengths: string[] = [];
     allAnalyses.forEach(analysis => {
-      if (analysis.accuracy >= 70) {
+      if (analysis.accuracy >= 75) {
+        strengths.push(`Excellent in ${analysis.topic} - You've mastered key concepts (${analysis.accuracy.toFixed(1)}% accuracy)`);
+      } else if (analysis.accuracy >= 70) {
         strengths.push(`Strong performance in ${analysis.topic} (${analysis.accuracy.toFixed(1)}% accuracy)`);
       }
     });
@@ -62,7 +72,7 @@ export class FeedbackService {
     // Add time management strengths
     const fastSections = allAnalyses.filter(a => a.averageTime < 90); // Less than 1.5 minutes per question
     if (fastSections.length > 0) {
-      strengths.push(`Good time management in ${fastSections.map(s => s.topic).join(', ')}`);
+      strengths.push(`Excellent time management - You solve ${fastSections.map(s => s.topic).join(', ')} quickly without sacrificing accuracy`);
     }
     
     if (strengths.length === 0) {
@@ -73,16 +83,16 @@ export class FeedbackService {
     const weaknesses: string[] = [];
     allAnalyses.forEach(analysis => {
       if (analysis.accuracy < 50) {
-        weaknesses.push(`${analysis.topic} needs significant improvement (${analysis.accuracy.toFixed(1)}% accuracy)`);
+        weaknesses.push(`${analysis.topic} needs significant improvement (${analysis.accuracy.toFixed(1)}% accuracy) - Focus on fundamental concepts`);
       } else if (analysis.accuracy < 65) {
-        weaknesses.push(`${analysis.topic} requires focused practice (${analysis.accuracy.toFixed(1)}% accuracy)`);
+        weaknesses.push(`${analysis.topic} requires focused practice (${analysis.accuracy.toFixed(1)}% accuracy) - Practice regularly to improve`);
       }
     });
     
     // Add time management weaknesses
     const slowSections = allAnalyses.filter(a => a.averageTime > 150); // More than 2.5 minutes per question
     if (slowSections.length > 0) {
-      weaknesses.push(`Time management in ${slowSections.map(s => s.topic).join(', ')} - taking too long per question`);
+      weaknesses.push(`Speed improvement needed in ${slowSections.map(s => s.topic).join(', ')} - You're taking too long per question, practice speed drills`);
     }
     
     // Generate targeted suggestions
@@ -90,30 +100,33 @@ export class FeedbackService {
     
     // Topic-specific suggestions
     if (quantAnalysis.accuracy < 65) {
-      suggestions.push('Practice quantitative problems daily - focus on arithmetic, algebra, and data interpretation');
-      suggestions.push('Use online platforms like Khan Academy or Brilliant for structured math practice');
+      suggestions.push('Daily Practice: Solve 10-15 quantitative problems focusing on weak topics (arithmetic, algebra, data interpretation)');
+      suggestions.push('Learn shortcuts: Master quick calculation techniques and mental math tricks to improve speed');
+      suggestions.push('Topic Review: Spend extra time on number systems, percentages, and data interpretation');
     }
     
     if (verbalAnalysis.accuracy < 65) {
-      suggestions.push('Improve vocabulary through daily reading of newspapers and magazines');
-      suggestions.push('Practice grammar rules and sentence correction exercises regularly');
+      suggestions.push('Vocabulary Building: Learn 10-15 new words daily through reading newspapers, magazines, and online resources');
+      suggestions.push('Grammar Practice: Dedicate 20 minutes daily to grammar rules and sentence correction exercises');
+      suggestions.push('Reading Comprehension: Practice reading passages and answering questions to improve comprehension speed');
     }
     
     if (reasoningAnalysis.accuracy < 65) {
-      suggestions.push('Solve logical reasoning puzzles and pattern recognition problems daily');
-      suggestions.push('Practice analytical reasoning through brain training apps and books');
+      suggestions.push('Logic Puzzles: Solve 5-10 logical reasoning puzzles daily to strengthen pattern recognition skills');
+      suggestions.push('Analytical Thinking: Practice syllogism, blood relations, and coding-decoding problems regularly');
+      suggestions.push('Pattern Recognition: Work on sequence and series problems to improve logical deduction');
     }
     
     // Time management suggestions
     if (slowSections.length > 0) {
-      suggestions.push('Practice timed mock tests to improve speed and accuracy balance');
-      suggestions.push('Learn quick calculation techniques and shortcut methods');
+      suggestions.push('Speed Drills: Practice timed mock tests (30 mins per section) to improve speed-accuracy balance');
+      suggestions.push('Time Allocation: Spend 1-1.5 minutes per question maximum; skip difficult questions and return later');
     }
     
     // General suggestions
     if (overallAccuracy < 70) {
-      suggestions.push('Take regular mock tests to identify and work on weak areas');
-      suggestions.push('Create a study schedule focusing 60% time on weakest topics');
+      suggestions.push('Weekly Mock Tests: Take full-length mock tests every week to track progress and identify weak areas');
+      suggestions.push('Study Schedule: Allocate 60% of study time to weakest topics and 40% to strengthen strong areas');
     }
     
     // Ensure non-empty arrays with grounded fallbacks
@@ -122,8 +135,60 @@ export class FeedbackService {
       weaknesses.push(`Focus on ${weakest.topic} to improve accuracy (currently ${weakest.accuracy.toFixed(1)}%)`);
     }
     if (suggestions.length === 0) {
-      suggestions.push('Allocate daily 30-minute focused practice on weakest topics');
+      suggestions.push('Allocate daily 45-minute focused practice on weakest topics');
       suggestions.push('Attempt timed sectional mocks to improve accuracy under time pressure');
+    }
+
+    // Generate resource recommendations
+    const recommendedResources: ResourceRecommendation[] = [];
+    
+    // Always recommend the Aptitude Crash Course
+    recommendedResources.push({
+      title: 'Aptitude Crash Course',
+      description: 'Comprehensive crash course covering all aptitude topics with shortcuts, tricks, and practice problems',
+      url: 'https://aptitudeguru.in/crash-courses/aptitude-crash-course',
+      type: 'course',
+      relevance: 'Perfect for quick learning and revision of all aptitude concepts'
+    });
+
+    // Recommend AGH LMS for practice
+    recommendedResources.push({
+      title: 'AptitudeGuru LMS (AGH)',
+      description: 'Practice coding aptitude, verbal, and communication skills on our dedicated learning platform',
+      url: 'https://lms.aptitudeguru.in',
+      type: 'practice',
+      relevance: 'Access to hundreds of practice problems and mock tests for continuous improvement'
+    });
+
+    // Add topic-specific recommendations based on performance
+    if (quantAnalysis.accuracy < 70) {
+      recommendedResources.push({
+        title: 'Quantitative Aptitude Mastery',
+        description: 'In-depth modules on arithmetic, algebra, geometry, and data interpretation with solved examples',
+        url: 'https://aptitudeguru.in/crash-courses/aptitude-crash-course#quantitative',
+        type: 'resource',
+        relevance: 'Strengthen your quantitative skills with structured learning'
+      });
+    }
+
+    if (verbalAnalysis.accuracy < 70) {
+      recommendedResources.push({
+        title: 'Verbal Ability & Communication',
+        description: 'Improve vocabulary, grammar, reading comprehension, and communication skills',
+        url: 'https://lms.aptitudeguru.in/verbal-practice',
+        type: 'practice',
+        relevance: 'Practice verbal problems and communication exercises on AGH LMS'
+      });
+    }
+
+    if (reasoningAnalysis.accuracy < 70) {
+      recommendedResources.push({
+        title: 'Logical Reasoning Practice',
+        description: 'Master logical reasoning, puzzles, and analytical thinking with step-by-step solutions',
+        url: 'https://lms.aptitudeguru.in/reasoning-practice',
+        type: 'practice',
+        relevance: 'Enhance logical thinking through targeted practice problems'
+      });
     }
 
     return {
@@ -131,7 +196,8 @@ export class FeedbackService {
       overallPerformance,
       strengths,
       weaknesses,
-      suggestions
+      suggestions,
+      recommendedResources
     };
   }
   
@@ -253,12 +319,55 @@ export class FeedbackService {
       suggestions.push('Review your responses to identify clarity and structure improvements');
     }
 
+    // Generate resource recommendations for Communication
+    const recommendedResources: ResourceRecommendation[] = [];
+    
+    // Always recommend AGH LMS for communication practice
+    recommendedResources.push({
+      title: 'AptitudeGuru LMS (AGH) - Communication Module',
+      description: 'Dedicated platform for practicing verbal communication, speaking, listening, and writing skills',
+      url: 'https://lms.aptitudeguru.in',
+      type: 'practice',
+      relevance: 'Practice all communication skills with real-time feedback and progress tracking'
+    });
+
+    // Recommend Aptitude Crash Course for verbal skills
+    recommendedResources.push({
+      title: 'Verbal & Communication Skills Course',
+      description: 'Comprehensive course covering grammar, vocabulary, communication techniques, and interview preparation',
+      url: 'https://aptitudeguru.in/crash-courses/aptitude-crash-course',
+      type: 'course',
+      relevance: 'Learn communication fundamentals and advanced techniques from industry experts'
+    });
+
+    // Add specific recommendations based on performance
+    if (!speakingAnalysis.isStrong) {
+      recommendedResources.push({
+        title: 'Speaking & Pronunciation Practice',
+        description: 'Interactive exercises for improving pronunciation, fluency, and speaking confidence',
+        url: 'https://lms.aptitudeguru.in/speaking-practice',
+        type: 'practice',
+        relevance: 'Master pronunciation and develop fluent speaking skills'
+      });
+    }
+
+    if (!writingAnalysis.isStrong) {
+      recommendedResources.push({
+        title: 'Writing & Grammar Mastery',
+        description: 'Structured lessons on grammar, essay writing, and professional communication',
+        url: 'https://lms.aptitudeguru.in/writing-practice',
+        type: 'practice',
+        relevance: 'Improve writing clarity, grammar, and professional communication'
+      });
+    }
+
     return {
       roundName: 'Communication Round',
       overallPerformance,
       strengths,
       weaknesses,
-      suggestions
+      suggestions,
+      recommendedResources
     };
   }
   
@@ -346,7 +455,7 @@ export class FeedbackService {
     }
     
     if (overallPercentage < 60) {
-      suggestions.push('Solve at least 2-3 coding problems daily on platforms like LeetCode or HackerRank');
+      suggestions.push('Solve at least 2-3 coding problems daily on AGH LMS to build consistency');
       suggestions.push('Study time and space complexity optimization techniques');
     }
     
@@ -370,17 +479,60 @@ export class FeedbackService {
       suggestions.push('Revise core DS&A topics and analyze time/space complexity');
     }
 
+    // Generate resource recommendations for Coding
+    const recommendedResources: ResourceRecommendation[] = [];
+    
+    // Always recommend AGH LMS for coding practice
+    recommendedResources.push({
+      title: 'AptitudeGuru LMS (AGH) - Coding Practice',
+      description: 'Dedicated platform for practicing coding aptitude, data structures, algorithms, and problem-solving',
+      url: 'https://lms.aptitudeguru.in',
+      type: 'practice',
+      relevance: 'Access hundreds of coding problems with real-time feedback and detailed solutions'
+    });
+
+    // Recommend Aptitude Crash Course for fundamentals
+    recommendedResources.push({
+      title: 'Aptitude Crash Course',
+      description: 'Comprehensive course covering logical reasoning and problem-solving skills essential for coding',
+      url: 'https://aptitudeguru.in/crash-courses/aptitude-crash-course',
+      type: 'course',
+      relevance: 'Strengthen logical thinking and analytical skills required for coding interviews'
+    });
+
+    // Add specific recommendations based on performance
+    if (overallPercentage < 60) {
+      recommendedResources.push({
+        title: 'Data Structures & Algorithms Fundamentals',
+        description: 'In-depth modules on arrays, strings, linked lists, trees, and sorting algorithms with implementations',
+        url: 'https://lms.aptitudeguru.in/dsa-fundamentals',
+        type: 'resource',
+        relevance: 'Build strong foundation in core data structures and algorithms'
+      });
+    }
+
+    if (failedProblems.length > 0 || overallPercentage < 50) {
+      recommendedResources.push({
+        title: 'Beginner Coding Problems',
+        description: 'Start with easy-level problems to build confidence and understanding of basic programming concepts',
+        url: 'https://lms.aptitudeguru.in/beginner-problems',
+        type: 'practice',
+        relevance: 'Master fundamentals before moving to advanced problem-solving'
+      });
+    }
+
     return {
       roundName: 'Coding Round',
       overallPerformance,
       strengths,
       weaknesses,
-      suggestions
+      suggestions,
+      recommendedResources
     };
   }
   
   // Helper methods for detailed analysis
-  private static analyzeTopicPerformance(result: TestResult, questions: Question[], topicName: string): TopicAnalysis {
+  private static analyzeTopicPerformance(result: TestResult, topicName: string): TopicAnalysis {
     const accuracy = (result.score / result.totalQuestions) * 100;
     const averageTime = result.timeSpent / result.totalQuestions / 1000; // Convert to seconds
     

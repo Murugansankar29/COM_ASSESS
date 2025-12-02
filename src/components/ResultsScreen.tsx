@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy, Clock, CheckCircle, Brain, BookOpen, MessageSquare, Code, Award, FileText, Download } from 'lucide-react';
-import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, HeaderFooterType, PageOrientation } from 'docx';
-import { TestResult, CommunicationTest, Question } from '../types';
+import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle } from 'docx';
+import { TestResult, CommunicationTest } from '../types';
 import { FeedbackService } from '../services/feedbackService';
 import { FeedbackScreen } from './FeedbackScreen';
 
@@ -12,11 +12,6 @@ interface ResultsScreenProps {
   reasoningResult: TestResult;
   communicationResult: CommunicationTest;
   codingResults: any[];
-  questions?: {
-    quantitative: Question[];
-    verbal: Question[];
-    reasoning: Question[];
-  };
   onRestart: () => void;
 }
 
@@ -26,7 +21,6 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
   reasoningResult,
   communicationResult,
   codingResults,
-  questions,
 }) => {
   const [showFeedback, setShowFeedback] = useState(false);
 
@@ -54,40 +48,66 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
 
   const gradeInfo = getGrade(percentage);
 
-  // Generate feedback using FeedbackService
-  const aptitudeFeedback = questions ? FeedbackService.generateAptitudeFeedback(
-    quantitativeResult,
-    verbalResult,
-    reasoningResult,
-    questions
-  ) : {
-    roundName: 'Aptitude Round',
-    overallPerformance: 'Feedback not available - question data missing.',
-    strengths: ['Completed all sections'],
-    weaknesses: ['Unable to generate detailed analysis'],
-    suggestions: ['Review your performance and practice regularly']
+  // Generate feedback using FeedbackService with proper fallbacks
+  const defaultFeedback = {
+    roundName: 'Feedback',
+    overallPerformance: 'Feedback not available.',
+    strengths: [],
+    weaknesses: [],
+    suggestions: []
   };
 
-  const communicationFeedback = FeedbackService.generateCommunicationFeedback(communicationResult);
-  const codingFeedback = FeedbackService.generateCodingFeedback(codingResults);
+  const ensureFeedback = (feedback: any): any => {
+    return {
+      roundName: feedback?.roundName || 'Feedback',
+      overallPerformance: feedback?.overallPerformance || 'Feedback not available.',
+      strengths: Array.isArray(feedback?.strengths) ? feedback.strengths : [],
+      weaknesses: Array.isArray(feedback?.weaknesses) ? feedback.weaknesses : [],
+      suggestions: Array.isArray(feedback?.suggestions) ? feedback.suggestions : [],
+      recommendedResources: feedback?.recommendedResources || []
+    };
+  };
 
-  if (showFeedback) {
-    return (
-      <FeedbackScreen
-        aptitudeFeedback={aptitudeFeedback}
-        communicationFeedback={communicationFeedback}
-        codingFeedback={codingFeedback}
-        onClose={() => setShowFeedback(false)}
-      />
+  let aptitudeFeedback = defaultFeedback;
+  let communicationFeedback = defaultFeedback;
+  let codingFeedback = defaultFeedback;
+
+  try {
+    const generated = FeedbackService.generateAptitudeFeedback(
+      quantitativeResult,
+      verbalResult,
+      reasoningResult
     );
+    aptitudeFeedback = ensureFeedback(generated);
+  } catch (error) {
+    console.error('Error generating aptitude feedback:', error);
+    aptitudeFeedback = ensureFeedback({ roundName: 'Aptitude Round' });
   }
 
+  try {
+    const generated = FeedbackService.generateCommunicationFeedback(communicationResult);
+    communicationFeedback = ensureFeedback(generated);
+  } catch (error) {
+    console.error('Error generating communication feedback:', error);
+    communicationFeedback = ensureFeedback({ roundName: 'Communication Round' });
+  }
+
+  try {
+    const generated = FeedbackService.generateCodingFeedback(codingResults);
+    codingFeedback = ensureFeedback(generated);
+  } catch (error) {
+    console.error('Error generating coding feedback:', error);
+    codingFeedback = ensureFeedback({ roundName: 'Coding Round' });
+  }
+
+  // ===== Results Screen Content =====
+  
   const sections = [
     {
       name: 'Quantitative Aptitude',
       icon: Brain,
       score: quantitativeResult.score,
-      total: 15,
+      total: 10,
       timeSpent: Math.floor(quantitativeResult.timeSpent / 60000),
       color: 'text-blue-400'
     },
@@ -95,7 +115,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
       name: 'Verbal Ability',
       icon: BookOpen,
       score: verbalResult.score,
-      total: 15,
+      total: 10,
       timeSpent: Math.floor(verbalResult.timeSpent / 60000),
       color: 'text-green-400'
     },
@@ -103,7 +123,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
       name: 'Logical Reasoning',
       icon: Brain,
       score: reasoningResult.score,
-      total: 15,
+      total: 10,
       timeSpent: Math.floor(reasoningResult.timeSpent / 60000),
       color: 'text-purple-400'
     }
@@ -142,7 +162,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
       };
 
       // Helper to create a list item paragraph
-      const createListItem = (text: string, color: string = '000000') => {
+      const createListItem = (text: string) => {
         return new Paragraph({
           children: [
             new TextRun({
@@ -259,25 +279,25 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
         // Strengths
         children.push(createParagraph('Strengths', true, 24, '000000'));
         safeStrengths.forEach((strength: string) => {
-          children.push(createListItem(strength, '000000'));
+          children.push(createListItem(strength));
         });
 
         // Weaknesses / Areas for Improvement
         children.push(createParagraph('Areas for Improvement', true, 24, '000000'));
         safeWeaknesses.forEach((weakness: string) => {
-          children.push(createListItem(weakness, '000000'));
+          children.push(createListItem(weakness));
         });
 
         // Actionable Suggestions
         children.push(createParagraph('Actionable Suggestions', true, 24, '000000'));
         safeSuggestions.forEach((suggestion: string) => {
-          children.push(createListItem(suggestion, '000000'));
+          children.push(createListItem(suggestion));
         });
 
         // Tips to enhance knowledge (derived alias of suggestions for DOCX clarity)
         children.push(createParagraph('Tips to Enhance Knowledge', true, 24, '000000'));
         tips.forEach((tip: string) => {
-          children.push(createListItem(tip, '000000'));
+          children.push(createListItem(tip));
         });
 
         // Divider (spacing)
@@ -316,7 +336,15 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
     }
   };
 
-  return (
+  // Use conditional rendering instead of early return to avoid hook issues
+  return showFeedback ? (
+    <FeedbackScreen
+      aptitudeFeedback={aptitudeFeedback}
+      communicationFeedback={communicationFeedback}
+      codingFeedback={codingFeedback}
+      onClose={() => setShowFeedback(false)}
+    />
+  ) : (
     <div className="min-h-screen bg-gradient-to-br from-black via-gray-900 to-black p-4">
       <div className="max-w-6xl mx-auto">
         {/* Download Button */}
@@ -583,19 +611,6 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
               <FileText className="w-5 h-5" />
               View Detailed Feedback
             </motion.button>
-            
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                // Future enhancement: Navigate to next step (e.g., interview scheduling, certificate generation, etc.)
-                console.log('Next button clicked - Future enhancement placeholder');
-                alert('This feature will be available soon! Future enhancements may include:\n• Interview scheduling\n• Certificate generation\n• Learning path recommendations\n• Progress tracking');
-              }}
-              className="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-400 hover:to-blue-500 text-white font-bold text-lg px-12 py-4 rounded-2xl transition-all duration-300 border border-blue-400/30"
-            >
-              Next Steps
-            </motion.button>
           </div>
           
           <p className="text-yellow-300 text-sm">
@@ -604,6 +619,6 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
         </motion.div>
       </div>
     </div>
-  </div>
+    </div>
   );
 };

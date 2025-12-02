@@ -79,6 +79,7 @@ export interface CodingQuestion {
   testCases: Array<{
     input: string;
     expectedOutput: string;
+    isPublic?: boolean; // true for public tests (shown immediately), false/undefined for hidden tests
   }>;
   difficulty: 'easy' | 'medium' | 'hard';
   functionSpec?: FunctionSpec; // optional function spec to auto-generate templates

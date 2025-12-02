@@ -8,9 +8,9 @@ interface StartScreenProps {
 
 export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
   const sections = [
-    { icon: Brain, name: 'Quantitative Aptitude', questions: 15, duration: '15 mins' },
-    { icon: BookOpen, name: 'Verbal Ability', questions: 15, duration: '15 mins' },
-    { icon: Brain, name: 'Logical Reasoning', questions: 15, duration: '15 mins' },
+    { icon: Brain, name: 'Quantitative Aptitude', questions: 10, duration: '15 mins' },
+    { icon: BookOpen, name: 'Verbal Ability', questions: 10, duration: '15 mins' },
+    { icon: Brain, name: 'Logical Reasoning', questions: 10, duration: '15 mins' },
     { icon: MessageSquare, name: 'Communication Test', questions: 4, duration: '15 mins' },
     { icon: Code, name: 'Coding Assessment', questions: 2, duration: '75 mins' }
   ];

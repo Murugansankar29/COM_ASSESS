@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LoginScreen } from './components/LoginScreen';
 import { StartScreen } from './components/StartScreen';
 import { QuestionSection } from './components/QuestionSection';
 import { CommunicationTest } from './components/CommunicationTest';
@@ -8,10 +9,18 @@ import { geminiService } from './services/geminiService';
 import { ScoringService } from './services/scoringService';
 import { Question, TestResult, CommunicationTest as CommunicationTestType, CodingQuestion } from './types';
 
-type TestPhase = 'start' | 'quantitative' | 'verbal' | 'reasoning' | 'communication' | 'coding' | 'results';
+type TestPhase = 'login' | 'start' | 'quantitative' | 'verbal' | 'reasoning' | 'communication' | 'coding' | 'results';
+
+interface UserData {
+  name: string;
+  registerNumber: string;
+  department: string;
+}
 
 function App() {
-  const [currentPhase, setCurrentPhase] = useState<TestPhase>('start');
+  console.log('App component rendering');
+  const [currentPhase, setCurrentPhase] = useState<TestPhase>('login');
+  const [userData, setUserData] = useState<UserData | null>(null);
   const [quantitativeQuestions, setQuantitativeQuestions] = useState<Question[]>([]);
   const [verbalQuestions, setVerbalQuestions] = useState<Question[]>([]);
   const [reasoningQuestions, setReasoningQuestions] = useState<Question[]>([]);
@@ -28,14 +37,19 @@ function App() {
 
   const [loading, setLoading] = useState(false);
 
+  const handleLogin = (data: UserData) => {
+    setUserData(data);
+    setCurrentPhase('start');
+  };
+
   const handleStartTest = async () => {
     setLoading(true);
     try {
       // Generate all questions at the start
       const [quantQuestions, verbalQuestions, reasoningQuestions, commPrompts, codingQuestions] = await Promise.all([
-        geminiService.generateQuantitativeQuestions(3),
-        geminiService.generateVerbalQuestions(3),
-        geminiService.generateReasoningQuestions(3),
+        geminiService.generateQuantitativeQuestions(10),
+        geminiService.generateVerbalQuestions(10),
+        geminiService.generateReasoningQuestions(10),
         geminiService.generateCommunicationPrompts(),
         geminiService.generateCodingQuestions()
       ]);
@@ -49,7 +63,8 @@ function App() {
       setVerbalQuestions(verbalWithIds);
       setReasoningQuestions(reasoningWithIds);
       setCommunicationPrompts(commPrompts);
-      setCodingQuestions(codingQuestions);
+      // Use only the first 2 coding questions in the assessment
+      setCodingQuestions((codingQuestions || []).slice(0, 2));
       
       setCurrentPhase('quantitative');
       setCurrentQuestionIndex(0);
@@ -118,7 +133,8 @@ function App() {
   };
 
   const handleRestart = () => {
-    setCurrentPhase('start');
+    setCurrentPhase('login');
+    setUserData(null);
     setCurrentQuestionIndex(0);
     setQuantitativeResult(null);
     setVerbalResult(null);
@@ -144,8 +160,16 @@ function App() {
     );
   }
 
+  console.log('Rendering phase:', currentPhase);
+  
   return (
     <div className="App">
+      {currentPhase === 'login' && (
+        <>
+          <LoginScreen onLogin={handleLogin} />
+        </>
+      )}
+      
       {currentPhase === 'start' && (
         <StartScreen onStart={handleStartTest} />
       )}
@@ -201,11 +225,6 @@ function App() {
           reasoningResult={reasoningResult}
           communicationResult={communicationResult}
           codingResults={codingResults}
-          questions={{
-            quantitative: quantitativeQuestions,
-            verbal: verbalQuestions,
-            reasoning: reasoningQuestions,
-          }}
           onRestart={handleRestart}
         />
       )}

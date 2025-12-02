@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Clock, Play, CheckCircle, Code, Terminal, ArrowRight, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Clock, Play, CheckCircle, Code, Terminal, ArrowRight, AlertCircle } from 'lucide-react';
 import { CodingQuestion } from '../types';
 import { ScoringService } from '../services/scoringService';
 import { geminiService } from '../services/geminiService';
-import { pistonService } from '../services/pistonService';
-import { MonacoEditor } from './MonacoEditor';
-import { generateTemplate } from '../utils/codeTemplates';
+import { judge0Service } from '../services/judge0Service';
+import { generateTemplate } from '../utils/codeTemplatesClean';
 
 interface CodingAssessmentProps {
   questions?: CodingQuestion[];
@@ -18,15 +17,20 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
   const [isLoadingQuestions, setIsLoadingQuestions] = useState(!propQuestions);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [code, setCode] = useState('');
-  const [selectedLanguage, setSelectedLanguage] = useState('c');  // Default to C
-  const [timeLeft, setTimeLeft] = useState(30 * 60);
+  const [selectedLanguage, setSelectedLanguage] = useState('python');
+  const [timeLeft, setTimeLeft] = useState(30 * 60); // 30 minutes per question
   const [testResults, setTestResults] = useState<any[]>([]);
+  const [publicTestResults, setPublicTestResults] = useState<any[]>([]);
+  const [hiddenTestResults, setHiddenTestResults] = useState<any[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [allSolutions, setAllSolutions] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [hasRunPublic, setHasRunPublic] = useState(false);
+  const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [showNextConfirm, setShowNextConfirm] = useState(false);
 
   const currentQuestion = questions[currentQuestionIndex];
-  const languages = pistonService.getAvailableLanguages();
+  const languages = judge0Service.getAvailableLanguages();
 
   // Load questions if not provided
   useEffect(() => {
@@ -40,7 +44,8 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
       setIsLoadingQuestions(true);
       setError(null);
       const generatedQuestions = await geminiService.generateCodingQuestions();
-      const questionsWithIds = generatedQuestions.map((q: any, index: number) => ({
+      const limitedQuestions = (generatedQuestions || []).slice(0, 2);
+      const questionsWithIds = limitedQuestions.map((q: any, index: number) => ({
         ...q,
         id: `coding_${index}`
       }));
@@ -53,16 +58,6 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
     }
   };
 
-  // Set timer based on current question
-  useEffect(() => {
-    if (questions.length === 0) return;
-    
-    // Set timer: 30 mins for first question, 45 mins for second
-    const questionTime = currentQuestionIndex === 0 ? 30 * 60 : 45 * 60;
-    setTimeLeft(questionTime);
-  }, [currentQuestionIndex, questions.length]);
-
-  // Timer countdown
   useEffect(() => {
     if (questions.length === 0) return;
     
@@ -70,7 +65,7 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
       setTimeLeft((prev) => {
         if (prev <= 1) {
           handleNext();
-          return 0;
+          return 30 * 60; // Reset timer for next question
         }
         return prev - 1;
       });
@@ -85,13 +80,13 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Set initial code template when language or question changes
+  const getLanguageTemplate = (language: string) => {
+    return generateTemplate(language, currentQuestion);
+  };
+
   useEffect(() => {
-    if (currentQuestion) {
-      const template = generateTemplate(selectedLanguage, currentQuestion);
-      setCode(template);
-    }
-  }, [selectedLanguage, currentQuestion]);
+    setCode(getLanguageTemplate(selectedLanguage));
+  }, [selectedLanguage]);
 
   const runCode = async () => {
     if (!currentQuestion) {
@@ -108,36 +103,70 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
     setError(null);
     
     try {
-      // Run code against test cases using Piston API (validation is done inside)
-      const results = await pistonService.runTestCases(
+      // Run only first 3 (public) test cases when user clicks Run
+      const publicCases = (currentQuestion.testCases || []).slice(0, 3);
+      const results = await judge0Service.runTestCases(
         selectedLanguage,
         code,
-        currentQuestion.testCases
+        publicCases
       );
-      
-      setTestResults(results);
-      
-      // Show additional feedback for common issues
+
+      setPublicTestResults(results);
+      setHasRunPublic(true);
+      setTestResults(results); // keep for legacy display
+
+      // Provide feedback for public run
       const failedResults = results.filter(r => !r.passed);
       if (failedResults.length === results.length) {
         const commonErrors = failedResults.map(r => r.error).filter(Boolean);
         const uniqueErrors = [...new Set(commonErrors)];
-        
+
         if (uniqueErrors.includes('Empty Solution')) {
-          setError('Please provide a complete solution. Template code or empty functions won\'t pass the tests.');
+          setError('Please provide a complete solution. Template code or empty functions won\'t pass the public tests.');
         } else if (uniqueErrors.includes('No Output')) {
-          setError('Your code is not producing any output. Make sure to print/return the expected result.');
+          setError('Your code is not producing any output for the public tests. Make sure to print/return the expected result.');
         } else if (uniqueErrors.includes('Compilation Error')) {
-          setError('Your code has compilation errors. Please check the syntax and fix any issues.');
+          setError('Your code has compilation errors on the public tests. Please check the syntax and fix any issues.');
         } else if (uniqueErrors.includes('Runtime Error')) {
-          setError('Your code encounters runtime errors. Check for issues like array bounds, null pointers, etc.');
+          setError('Your code encounters runtime errors on the public tests. Check for issues like array bounds, null pointers, etc.');
         }
       }
-      
-    } catch (error) {
-      console.error('Error running code:', error);
-      setError(`Execution failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
-      setTestResults([]);
+
+    } catch (err) {
+      console.error('Error running code:', err);
+      setError(`Execution failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      setPublicTestResults([]);
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  const submitAll = async () => {
+    if (!currentQuestion) return;
+    setIsRunning(true);
+    setError(null);
+
+    try {
+      // run hidden tests (remaining ones)
+      const hiddenCases = (currentQuestion.testCases || []).slice(3);
+      const hiddenResults = hiddenCases.length > 0 ? await judge0Service.runTestCases(
+        selectedLanguage,
+        code,
+        hiddenCases
+      ) : [];
+
+      setHiddenTestResults(hiddenResults);
+      setHasSubmitted(true);
+
+      // merge public + hidden into testResults for display
+      const merged = [...(publicTestResults || []), ...(hiddenResults || [])];
+      setTestResults(merged);
+
+      // Clear any previous error if some passed
+      setError(null);
+    } catch (err) {
+      console.error('Error submitting hidden tests:', err);
+      setError(`Submission failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
       setIsRunning(false);
     }
@@ -148,60 +177,31 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
       questionIndex: currentQuestionIndex,
       code,
       testResults,
-      language: selectedLanguage
+      publicTestResults,
+      hiddenTestResults,
+      language: selectedLanguage,
+      submitted: hasSubmitted
     };
 
-    const updatedSolutions = [...allSolutions];
-    updatedSolutions[currentQuestionIndex] = currentSolution;
+    const updatedSolutions = [...allSolutions, currentSolution];
     setAllSolutions(updatedSolutions);
 
     if (currentQuestionIndex < questions.length - 1) {
-      setCurrentQuestionIndex(prev => {
-        const next = prev + 1;
-        const nextQ = questions[next];
-        setCode(generateTemplate(selectedLanguage, nextQ));
-        return next;
-      });
+      // Move to next question and reset all state
+      setCurrentQuestionIndex(prev => prev + 1);
+      setCode(getLanguageTemplate(selectedLanguage));
       setTestResults([]);
+      setPublicTestResults([]);
+      setHiddenTestResults([]);
+      setHasRunPublic(false);
+      setHasSubmitted(false);
+      setShowNextConfirm(false);
+      setTimeLeft(30 * 60);
       setError(null);
     } else {
+      // All questions completed
       const scoredResults = ScoringService.scoreCoding(updatedSolutions);
       onComplete(scoredResults);
-    }
-  };
-
-  const handlePrevious = () => {
-    if (currentQuestionIndex > 0) {
-      // Save current solution before going back
-      const currentSolution = {
-        questionIndex: currentQuestionIndex,
-        code,
-        testResults,
-        language: selectedLanguage
-      };
-      
-      const updatedSolutions = [...allSolutions];
-      updatedSolutions[currentQuestionIndex] = currentSolution;
-      setAllSolutions(updatedSolutions);
-      
-      // Go to previous question
-      setCurrentQuestionIndex(prev => {
-        const prevIndex = prev - 1;
-        // Load previous solution if it exists
-        const previousSolution = updatedSolutions[prevIndex];
-        if (previousSolution) {
-          setCode(previousSolution.code);
-          setTestResults(previousSolution.testResults || []);
-          setSelectedLanguage(previousSolution.language);
-        } else {
-          const prevQ = questions[prevIndex];
-          setCode(generateTemplate(selectedLanguage, prevQ));
-          setTestResults([]);
-        }
-        return prevIndex;
-      });
-      
-      setError(null);
     }
   };
 
@@ -257,26 +257,9 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
           className="bg-gray-800/50 backdrop-blur-sm border border-yellow-500/30 rounded-2xl p-6 mb-6"
         >
           <div className="flex justify-between items-center">
-            <div className="flex items-center gap-4">
-              {/* Back Button */}
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={handlePrevious}
-                disabled={currentQuestionIndex === 0}
-                className={`px-4 py-2 rounded-lg font-semibold flex items-center gap-2 transition-all duration-200 ${
-                  currentQuestionIndex > 0
-                    ? 'bg-gray-600 hover:bg-gray-500 text-white'
-                    : 'bg-gray-700 text-gray-500 cursor-not-allowed'
-                }`}
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Back
-              </motion.button>
-              <div>
-                <h1 className="text-2xl font-bold text-yellow-400">Coding Assessment</h1>
-                <p className="text-yellow-200">Problem {currentQuestionIndex + 1} of {questions.length} • {currentQuestionIndex === 0 ? '30' : '45'} minutes</p>
-              </div>
+            <div>
+              <h1 className="text-2xl font-bold text-yellow-400">Coding Assessment</h1>
+              <p className="text-yellow-200">Problem {currentQuestionIndex + 1} of {questions.length}</p>
             </div>
             <div className="flex items-center gap-6">
               <div className="flex items-center gap-2 text-yellow-300">
@@ -411,17 +394,45 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
                     ) : (
                       <>
                         <Play className="w-4 h-4" />
-                        Run Code
+                        Run Public Tests
                       </>
                     )}
                   </motion.button>
+                  {/* Submit button appears after running public tests */}
+                  {hasRunPublic && !hasSubmitted && (
+                    <motion.button
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      onClick={submitAll}
+                      disabled={isRunning}
+                      className={`px-4 py-2 rounded-lg font-semibold flex items-center gap-2 transition-all duration-200 ${
+                        isRunning
+                          ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
+                          : 'bg-blue-600 hover:bg-blue-700 text-white'
+                      }`}
+                    >
+                      <Play className="w-4 h-4" />
+                      Submit (Run Hidden Tests)
+                    </motion.button>
+                  )}
                 </div>
               </div>
               
-              <MonacoEditor
-                code={code}
-                language={selectedLanguage}
-                onChange={setCode}
+              <textarea
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setError('Copy/Paste is disabled for this assessment. Please type your code manually.');
+                }}
+                onCopy={(e) => {
+                  e.preventDefault();
+                }}
+                onCut={(e) => {
+                  e.preventDefault();
+                }}
+                className="w-full h-96 bg-gray-900 text-yellow-100 font-mono text-sm rounded-lg p-4 border border-yellow-500/30 focus:border-yellow-500 focus:outline-none resize-none"
+                placeholder="Write your solution here... (Copy/Paste is disabled)"
               />
             </div>
 
@@ -441,86 +452,165 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
             )}
 
             {/* Test Results */}
-            {testResults.length > 0 && (
+            {(publicTestResults.length > 0 || hiddenTestResults.length > 0 || testResults.length > 0) && (
               <motion.div 
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="bg-gray-800/50 backdrop-blur-sm border border-yellow-500/30 rounded-2xl p-6"
               >
-                <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center gap-3 mb-6">
                   <Terminal className="w-5 h-5 text-yellow-400" />
                   <h3 className="text-lg font-semibold text-yellow-300">Test Results</h3>
+                  <span className="ml-auto text-sm text-yellow-200">
+                    {publicTestResults.length > 0 && `Public: ${publicTestResults.length}/3`}
+                    {hasSubmitted && hiddenTestResults.length > 0 && ` | Hidden: ${hiddenTestResults.length}/7`}
+                    {hasSubmitted && ` | Total: ${publicTestResults.length + hiddenTestResults.length}/10`}
+                  </span>
                 </div>
-                
-                <div className="space-y-3">
-                  {testResults.map((result, index) => (
-                    <div
-                      key={index}
-                      className={`p-3 rounded-lg border ${
-                        result.passed
-                          ? 'bg-green-500/10 border-green-500/30'
-                          : 'bg-red-500/10 border-red-500/30'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-yellow-200">Test Case {index + 1}</span>
-                        <div className="flex items-center gap-2">
-                          {result.passed ? (
-                            <CheckCircle className="w-4 h-4 text-green-400" />
-                          ) : (
-                            <div className="w-4 h-4 rounded-full bg-red-500" />
-                          )}
-                          <span className={result.passed ? 'text-green-400' : 'text-red-400'}>
-                            {result.passed ? 'PASSED' : result.error || 'FAILED'}
-                          </span>
-                          <span className="text-yellow-300 text-sm">
-                            ({result.executionTime}ms)
-                          </span>
-                        </div>
-                      </div>
-                      
-                      {!result.passed && (
-                        <div className="mt-2 space-y-2 text-sm">
-                          <div>
-                            <span className="text-yellow-400 font-semibold">Input:</span>
-                            <pre className="text-yellow-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto">{result.input || '(no input)'}</pre>
+
+                {/* Public Tests Section */}
+                {publicTestResults.length > 0 && (
+                  <div className="mb-6 pb-6 border-b border-yellow-500/20">
+                    <h4 className="text-md font-semibold text-green-400 mb-3 flex items-center gap-2">
+                      <span className="px-2 py-1 bg-green-500/20 rounded text-sm">PUBLIC TESTS (3)</span>
+                    </h4>
+                    <div className="space-y-3">
+                      {publicTestResults.map((result, index) => (
+                        <div
+                          key={`pub-${index}`}
+                          className={`p-3 rounded-lg border ${
+                            result.passed
+                              ? 'bg-green-500/10 border-green-500/30'
+                              : 'bg-red-500/10 border-red-500/30'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-yellow-200 font-semibold">Test Case {index + 1}</span>
+                            <div className="flex items-center gap-2">
+                              {result.passed ? (
+                                <CheckCircle className="w-4 h-4 text-green-400" />
+                              ) : (
+                                <div className="w-4 h-4 rounded-full bg-red-500" />
+                              )}
+                              <span className={result.passed ? 'text-green-400 font-semibold' : 'text-red-400 font-semibold'}>
+                                {result.passed ? 'PASSED' : result.error || 'FAILED'}
+                              </span>
+                              <span className="text-yellow-300 text-sm">({result.executionTime}ms)</span>
+                            </div>
                           </div>
-                          <div>
-                            <span className="text-green-400 font-semibold">Expected:</span>
-                            <pre className="text-green-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto">{result.expectedOutput}</pre>
-                          </div>
-                          <div>
-                            <span className="text-red-400 font-semibold">Got:</span>
-                            <pre className="text-red-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto">{result.actualOutput || '(no output)'}</pre>
-                          </div>
-                          {result.error && (
-                            <div className="mt-2 p-2 bg-red-900/20 rounded border border-red-500/30">
-                              <span className="text-red-400 font-semibold text-xs">Error Type: </span>
-                              <span className="text-red-300 text-xs">{result.error}</span>
+
+                          {!result.passed && (
+                            <div className="mt-2 space-y-2 text-sm">
+                              <div>
+                                <span className="text-yellow-400 font-semibold">Input:</span>
+                                <pre className="text-yellow-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto text-xs">{result.input || '(no input)'}</pre>
+                              </div>
+                              <div>
+                                <span className="text-green-400 font-semibold">Expected:</span>
+                                <pre className="text-green-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto text-xs">{result.expectedOutput}</pre>
+                              </div>
+                              <div>
+                                <span className="text-red-400 font-semibold">Got:</span>
+                                <pre className="text-red-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto text-xs">{result.actualOutput || '(no output)'}</pre>
+                              </div>
+                              {result.error && (
+                                <div className="mt-2 p-2 bg-red-900/20 rounded border border-red-500/30">
+                                  <span className="text-red-400 font-semibold text-xs">Error: </span>
+                                  <span className="text-red-300 text-xs">{result.error}</span>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
-                      )}
+                      ))}
                     </div>
-                  ))}
-                </div>
-                
-                <div className="mt-4 text-center space-y-2">
-                  <div className="flex justify-center items-center gap-4">
-                    <span className="text-green-400">
-                      ✅ Passed: {testResults.filter(r => r.passed).length}
-                    </span>
-                    <span className="text-red-400">
-                      ❌ Failed: {testResults.filter(r => !r.passed).length}
-                    </span>
-                    <span className="text-yellow-300">
-                      Total: {testResults.length}
-                    </span>
                   </div>
-                  
-                  {testResults.length > 0 && (
-                    <div className="text-sm text-yellow-200">
-                      Success Rate: {Math.round((testResults.filter(r => r.passed).length / testResults.length) * 100)}%
+                )}
+
+                {/* Hidden Tests Section */}
+                {hasSubmitted && hiddenTestResults.length > 0 && (
+                  <div className="mb-6 pb-6 border-b border-yellow-500/20">
+                    <h4 className="text-md font-semibold text-blue-400 mb-3 flex items-center gap-2">
+                      <span className="px-2 py-1 bg-blue-500/20 rounded text-sm">HIDDEN TESTS (7)</span>
+                    </h4>
+                    <div className="space-y-3">
+                      {hiddenTestResults.map((result, idx) => (
+                        <div
+                          key={`hid-${idx}`}
+                          className={`p-3 rounded-lg border ${
+                            result.passed
+                              ? 'bg-green-500/10 border-green-500/30'
+                              : 'bg-red-500/10 border-red-500/30'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-yellow-200 font-semibold">Test Case {3 + idx + 1}</span>
+                            <div className="flex items-center gap-2">
+                              {result.passed ? (
+                                <CheckCircle className="w-4 h-4 text-green-400" />
+                              ) : (
+                                <div className="w-4 h-4 rounded-full bg-red-500" />
+                              )}
+                              <span className={result.passed ? 'text-green-400 font-semibold' : 'text-red-400 font-semibold'}>
+                                {result.passed ? 'PASSED' : result.error || 'FAILED'}
+                              </span>
+                              <span className="text-yellow-300 text-sm">({result.executionTime}ms)</span>
+                            </div>
+                          </div>
+                          {!result.passed && (
+                            <div className="mt-2 space-y-2 text-sm">
+                              <div>
+                                <span className="text-yellow-400 font-semibold">Input:</span>
+                                <pre className="text-yellow-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto text-xs">{result.input || '(no input)'}</pre>
+                              </div>
+                              <div>
+                                <span className="text-green-400 font-semibold">Expected:</span>
+                                <pre className="text-green-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto text-xs">{result.expectedOutput}</pre>
+                              </div>
+                              <div>
+                                <span className="text-red-400 font-semibold">Got:</span>
+                                <pre className="text-red-200 bg-gray-800 p-2 rounded mt-1 overflow-x-auto text-xs">{result.actualOutput || '(no output)'}</pre>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                
+                {/* Summary Statistics */}
+                <div className="bg-gray-900/50 rounded-lg p-4 border border-yellow-500/20">
+                  <h5 className="text-sm font-semibold text-yellow-300 mb-3">Summary</h5>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-green-400">{(testResults||[]).filter(r => r.passed).length}</div>
+                      <div className="text-xs text-yellow-200 mt-1">Passed</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-red-400">{(testResults||[]).filter(r => !r.passed).length}</div>
+                      <div className="text-xs text-yellow-200 mt-1">Failed</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-2xl font-bold text-yellow-400">{(testResults||[]).length}/10</div>
+                      <div className="text-xs text-yellow-200 mt-1">Total</div>
+                    </div>
+                  </div>
+
+                  {(testResults || []).length > 0 && (
+                    <div className="mt-4 pt-4 border-t border-yellow-500/20">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm text-yellow-200">Success Rate</span>
+                        <div className="flex items-center gap-2">
+                          <div className="w-32 bg-gray-800 rounded-full h-2 overflow-hidden">
+                            <div 
+                              className="bg-gradient-to-r from-green-500 to-green-400 h-full"
+                              style={{ width: `${Math.round(((testResults||[]).filter(r => r.passed).length / (testResults||[]).length) * 100)}%` }}
+                            />
+                          </div>
+                          <span className="text-sm font-bold text-green-400">{Math.round(((testResults||[]).filter(r => r.passed).length / (testResults||[]).length) * 100)}%</span>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -528,24 +618,7 @@ export const CodingAssessment: React.FC<CodingAssessmentProps> = ({ questions: p
             )}
 
             {/* Navigation */}
-            <div className="flex justify-between">
-              {/* Previous Button (duplicate for consistency) */}
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={handlePrevious}
-                disabled={currentQuestionIndex === 0}
-                className={`px-6 py-3 rounded-xl font-semibold flex items-center gap-3 transition-all duration-200 ${
-                  currentQuestionIndex > 0
-                    ? 'bg-gray-600 hover:bg-gray-500 text-white'
-                    : 'bg-gray-700 text-gray-500 cursor-not-allowed'
-                }`}
-              >
-                <ArrowLeft className="w-5 h-5" />
-                Previous
-              </motion.button>
-              
-              {/* Next Button */}
+            <div className="flex justify-end">
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}

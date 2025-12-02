@@ -26,6 +26,7 @@ interface TestCaseResult {
   error?: string;
 }
 
+
 export class PistonService {
   private static readonly PISTON_URL = "https://emkc.org/api/v2/piston/execute";
   
@@ -111,22 +112,9 @@ export class PistonService {
   ): Promise<TestCaseResult[]> {
     const results: TestCaseResult[] = [];
 
-    // Pre-validation: Check if code is meaningful
-    const validation = this.validateCodeSyntax(code, language);
-    if (!validation.valid) {
-      // Return failed results for all test cases if code is invalid
-      return testCases.map(testCase => ({
-        input: testCase.input,
-        expectedOutput: testCase.expectedOutput,
-        actualOutput: `Code validation failed: ${validation.errors.join(', ')}`,
-        passed: false,
-        executionTime: 0,
-        error: 'Invalid Code'
-      }));
-    }
-
-    // Check if code is just template/empty
-    if (this.isEmptyOrTemplateCode(code, language)) {
+    // Quick empty/template detection on the user's submitted code body
+    const userCode = code || '';
+    if (!userCode.trim() || this.isEmptyOrTemplateCode(userCode, language)) {
       return testCases.map(testCase => ({
         input: testCase.input,
         expectedOutput: testCase.expectedOutput,
@@ -137,11 +125,27 @@ export class PistonService {
       }));
     }
 
+    // User provides complete code - no wrapping needed
+    const finalCode = this.wrapUserCode(userCode);
+
+    // Validate the wrapped/final code (it should contain main/harness)
+    const validation = this.validateCodeSyntax(finalCode, language);
+    if (!validation.valid) {
+      return testCases.map(testCase => ({
+        input: testCase.input,
+        expectedOutput: testCase.expectedOutput,
+        actualOutput: `Code validation failed: ${validation.errors.join(', ')}`,
+        passed: false,
+        executionTime: 0,
+        error: 'Invalid Code'
+      }));
+    }
+
     for (const testCase of testCases) {
       const startTime = Date.now();
       
       try {
-        const executionResult = await this.executeCode(language, code, testCase.input);
+        const executionResult = await this.executeCode(language, finalCode, testCase.input);
         const executionTime = Date.now() - startTime;
         
         // Extract actual output (stdout or combined output)
@@ -252,6 +256,15 @@ export class PistonService {
         return code;
     }
   }
+
+    /**
+     * User provides complete code - no wrapping needed
+     * Just return the user's code as-is
+     */
+    private static wrapUserCode(userCode: string): string {
+      // User writes complete solution from scratch, so just return it as-is
+      return userCode;
+    }
 
   /**
    * Get available languages and versions

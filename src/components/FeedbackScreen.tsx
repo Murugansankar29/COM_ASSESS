@@ -217,6 +217,52 @@ export const FeedbackScreen: React.FC<FeedbackScreenProps> = ({
               />
             </div>
 
+            {/* Recommended Resources Section */}
+            {currentRoundData.feedback.recommendedResources && currentRoundData.feedback.recommendedResources.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                className={`${currentRoundData.bgColor} ${currentRoundData.borderColor} border rounded-xl p-6`}
+              >
+                <h3 className="text-lg font-semibold text-yellow-300 mb-4 flex items-center gap-2">
+                  <BookOpen className="w-5 h-5" />
+                  Recommended Learning Resources
+                </h3>
+                <div className="grid md:grid-cols-2 gap-4">
+                  {currentRoundData.feedback.recommendedResources.map((resource, index) => (
+                    <motion.a
+                      key={index}
+                      href={resource.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: index * 0.1 }}
+                      className="bg-gray-800/50 hover:bg-gray-700/50 border border-yellow-500/20 hover:border-yellow-500/40 rounded-lg p-4 transition-all duration-300 group"
+                    >
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="flex-1">
+                          <h4 className="font-semibold text-yellow-300 group-hover:text-yellow-200 transition-colors">
+                            {resource.title}
+                          </h4>
+                          <p className="text-xs text-yellow-600 mt-1 capitalize">
+                            {resource.type === 'course' && '📚 Course'}
+                            {resource.type === 'practice' && '🎯 Practice Platform'}
+                            {resource.type === 'resource' && '📖 Resource'}
+                          </p>
+                        </div>
+                        <div className="text-yellow-400 group-hover:translate-x-1 transition-transform">
+                          →
+                        </div>
+                      </div>
+                      <p className="text-sm text-yellow-100 mb-2">{resource.description}</p>
+                      <p className="text-xs text-yellow-500 italic">{resource.relevance}</p>
+                    </motion.a>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
             {/* Navigation */}
             <div className="flex justify-between items-center pt-6">
               <button
